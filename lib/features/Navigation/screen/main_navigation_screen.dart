@@ -36,12 +36,21 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
 
   /// Opens the [NoteEditorScreen] for creating or editing a note.
   ///
-  /// Optionally accepts an existing [NoteModel] to edit, or a boolean [isChecklist]
-  /// flag to launch directly into a checklist creation mode.
-  Future<void> _openNoteEditor({NoteModel? note, bool isChecklist = false}) async {
+  /// Optionally accepts an existing [NoteModel] to edit, a boolean [isChecklist]
+  /// flag to launch directly into checklist mode, or [openImagePicker] to open
+  /// the image picker immediately.
+  Future<void> _openNoteEditor({
+    NoteModel? note,
+    bool isChecklist = false,
+    bool openImagePicker = false,
+  }) async {
     await Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => NoteEditorScreen(note: note, isChecklist: isChecklist),
+        builder: (_) => NoteEditorScreen(
+          note: note,
+          isChecklist: isChecklist,
+          openImagePicker: openImagePicker,
+        ),
       ),
     );
 
@@ -129,6 +138,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         shape: provider.showNotch ? const CircularNotchedRectangle() : null,
         onOpenEditor: () => _openNoteEditor(),
         onOpenChecklist: () => _openNoteEditor(isChecklist: true),
+        onOpenImage: () => _openNoteEditor(openImagePicker: true),
       ),
     );
   }

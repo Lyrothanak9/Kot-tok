@@ -4,9 +4,10 @@ import 'delete_note_dialog.dart';
 
 class MoreOptionsBottomSheet {
   static void show(BuildContext context, NoteEditorProvider provider) {
+    final parentContext = context;
     showModalBottomSheet(
       context: context,
-      builder: (context) {
+      builder: (sheetContext) {
         return SafeArea(
           child: Wrap(
             children: [
@@ -14,8 +15,10 @@ class MoreOptionsBottomSheet {
                 leading: const Icon(Icons.delete_outline),
                 title: const Text('Delete'),
                 onTap: () {
-                  Navigator.pop(context);
-                  DeleteNoteDialog.show(context, provider);
+                  Navigator.pop(sheetContext);
+                  if (parentContext.mounted) {
+                    DeleteNoteDialog.show(parentContext, provider);
+                  }
                 },
               ),
             ],

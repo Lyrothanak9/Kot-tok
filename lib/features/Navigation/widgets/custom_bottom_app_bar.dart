@@ -12,12 +12,14 @@ class CustomBottomAppBar extends StatelessWidget {
     this.shape,
     required this.onOpenEditor,
     this.onOpenChecklist,
+    this.onOpenImage,
   });
 
   final FloatingActionButtonLocation fabLocation;
   final NotchedShape? shape;
   final VoidCallback onOpenEditor;
   final VoidCallback? onOpenChecklist;
+  final VoidCallback? onOpenImage;
 
   /// Helper list to determine if the FAB is docked in the center of the bottom bar.
   static final List<FloatingActionButtonLocation> centerLocations =
@@ -79,7 +81,7 @@ class CustomBottomAppBar extends StatelessWidget {
                 IconButton(
                   tooltip: 'Add image',
                   icon: const Icon(Icons.image_outlined),
-                  onPressed: onOpenEditor,
+                  onPressed: onOpenImage ?? onOpenEditor,
                 ),
               ],
             ),

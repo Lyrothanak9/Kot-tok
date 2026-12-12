@@ -33,6 +33,8 @@ class CreateLabelDialog extends StatefulWidget {
 
 class _CreateLabelDialogState extends State<CreateLabelDialog> {
   final TextEditingController _labelController = TextEditingController();
+  bool _isSaving = false;
+  String? _errorText;
 
   @override
   void dispose() {
@@ -41,14 +43,30 @@ class _CreateLabelDialogState extends State<CreateLabelDialog> {
   }
 
   Future<void> _handleCreate() async {
+    if (_isSaving) return;
     final name = _labelController.text.trim();
-    if (name.isEmpty) return;
+    if (name.isEmpty) {
+      setState(() => _errorText = 'Label name cannot be empty');
+      return;
+    }
 
-    Navigator.pop(context); // Close dialog
+    setState(() {
+      _isSaving = true;
+      _errorText = null;
+    });
 
     final newCategory = await widget.categoryProvider.addCategory(name);
-    if (newCategory != null && widget.onCategoryCreated != null) {
-      widget.onCategoryCreated!(newCategory);
+    if (!mounted) return;
+
+    if (newCategory != null) {
+      Navigator.pop(context, newCategory);
+      widget.onCategoryCreated?.call(newCategory);
+    } else {
+      setState(() {
+        _isSaving = false;
+        _errorText =
+            widget.categoryProvider.errorMessage ?? 'Failed to create label';
+      });
     }
   }
 
@@ -63,24 +81,29 @@ class _CreateLabelDialogState extends State<CreateLabelDialog> {
       content: TextField(
         controller: _labelController,
         autofocus: true,
+        enabled: !_isSaving,
         textCapitalization: TextCapitalization.sentences,
-        decoration: const InputDecoration(
+        decoration: InputDecoration(
           hintText: 'Enter label name',
-          hintStyle: TextStyle(color: Colors.grey),
+          hintStyle: const TextStyle(color: Colors.grey),
+          errorText: _errorText,
           filled: false,
-          border: UnderlineInputBorder(),
-          enabledBorder: UnderlineInputBorder(
+          border: const UnderlineInputBorder(),
+          enabledBorder: const UnderlineInputBorder(
             borderSide: BorderSide(color: Colors.grey),
           ),
-          focusedBorder: UnderlineInputBorder(
+          focusedBorder: const UnderlineInputBorder(
             borderSide: BorderSide(color: AppColors.primary, width: 2),
           ),
         ),
+        onChanged: (_) {
+          if (_errorText != null) setState(() => _errorText = null);
+        },
         onSubmitted: (_) => _handleCreate(),
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.pop(context),
+          onPressed: _isSaving ? null : () => Navigator.pop(context),
           child: const Text('Cancel', style: TextStyle(color: Colors.black54)),
         ),
         ElevatedButton(
@@ -91,8 +114,17 @@ class _CreateLabelDialogState extends State<CreateLabelDialog> {
               borderRadius: BorderRadius.circular(20),
             ),
           ),
-          onPressed: _handleCreate,
-          child: const Text('Create'),
+          onPressed: _isSaving ? null : _handleCreate,
+          child: _isSaving
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+              : const Text('Create'),
         ),
       ],
     );

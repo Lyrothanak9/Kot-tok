@@ -10,6 +10,7 @@ class CategoryProvider extends ChangeNotifier {
 
   List<CategoryModel> categories = [];
   bool isLoading = false;
+  String? errorMessage;
   bool _isDisposed = false;
 
   void _notify() {
@@ -25,6 +26,7 @@ class CategoryProvider extends ChangeNotifier {
       } else {
         categories = [];
         isLoading = false;
+        errorMessage = null;
         _notify();
       }
     });
@@ -45,16 +47,19 @@ class CategoryProvider extends ChangeNotifier {
     if (Supabase.instance.client.auth.currentUser == null) {
       categories = [];
       isLoading = false;
+      errorMessage = null;
       _notify();
       return;
     }
 
     isLoading = true;
+    errorMessage = null;
     _notify();
 
     try {
       categories = await _categoryService.getCategories();
     } catch (e) {
+      errorMessage = 'Failed to load labels: $e';
       debugPrint("Error loading categories: $e");
     } finally {
       isLoading = false;
@@ -63,6 +68,7 @@ class CategoryProvider extends ChangeNotifier {
   }
 
   Future<CategoryModel?> addCategory(String name) async {
+    errorMessage = null;
     try {
       final newCategory = await _categoryService.createCategory(name);
 
@@ -72,12 +78,15 @@ class CategoryProvider extends ChangeNotifier {
 
       return newCategory;
     } catch (e) {
+      errorMessage = 'Failed to create label: $e';
       debugPrint("Error creating category: $e");
+      _notify();
       return null;
     }
   }
 
   Future<CategoryModel?> updateCategory(String id, String newName) async {
+    errorMessage = null;
     try {
       final updatedCategory = await _categoryService.updateCategory(id, newName);
 
@@ -89,19 +98,24 @@ class CategoryProvider extends ChangeNotifier {
       }
       return updatedCategory;
     } catch (e) {
+      errorMessage = 'Failed to update label: $e';
       debugPrint("Error updating category: $e");
+      _notify();
       return null;
     }
   }
 
   Future<bool> deleteCategory(String id) async {
+    errorMessage = null;
     try {
       await _categoryService.deleteCategory(id);
       categories.removeWhere((c) => c.id == id);
       _notify();
       return true;
     } catch (e) {
+      errorMessage = 'Failed to delete label: $e';
       debugPrint("Error deleting category: $e");
+      _notify();
       return false;
     }
   }

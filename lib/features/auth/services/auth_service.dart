@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class AuthService {
@@ -19,7 +20,9 @@ class AuthService {
           'id': response.user!.id,
           'full_name': response.user!.userMetadata?['name'] ?? email.split('@').first,
         }, onConflict: 'id');
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('Profile upsert notice during signIn: $e');
+      }
     }
     return response;
   }
@@ -37,7 +40,7 @@ class AuthService {
           ? {'name': cleanName, 'full_name': cleanName}
           : null,
     );
-    if (response.user != null) {
+    if (response.user != null && response.session != null) {
       try {
         await _client.from('profiles').upsert({
           'id': response.user!.id,
@@ -45,7 +48,9 @@ class AuthService {
               ? cleanName
               : (response.user!.userMetadata?['name'] ?? email.split('@').first),
         }, onConflict: 'id');
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('Profile upsert notice during signUp: $e');
+      }
     }
     return response;
   }

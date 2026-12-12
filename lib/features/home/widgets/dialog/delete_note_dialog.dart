@@ -2,114 +2,141 @@ import 'package:flutter/material.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../providers/note_editor_provider.dart';
 
-class DeleteNoteDialog extends StatelessWidget {
+class DeleteNoteDialog extends StatefulWidget {
   final NoteEditorProvider provider;
+  final NavigatorState parentNavigator;
+  final ScaffoldMessengerState parentMessenger;
 
   const DeleteNoteDialog({
     super.key,
     required this.provider,
+    required this.parentNavigator,
+    required this.parentMessenger,
   });
 
   static Future<void> show(BuildContext context, NoteEditorProvider provider) {
+    final parentNavigator = Navigator.of(context);
+    final parentMessenger = ScaffoldMessenger.of(context);
     return showDialog(
       context: context,
-      builder: (dialogContext) => DeleteNoteDialog(provider: provider),
+      builder: (dialogContext) => DeleteNoteDialog(
+        provider: provider,
+        parentNavigator: parentNavigator,
+        parentMessenger: parentMessenger,
+      ),
     );
   }
 
   @override
+  State<DeleteNoteDialog> createState() => _DeleteNoteDialogState();
+}
+
+class _DeleteNoteDialogState extends State<DeleteNoteDialog> {
+  bool _isDeleting = false;
+
+  Future<void> _handleDelete() async {
+    if (_isDeleting) return;
+    setState(() => _isDeleting = true);
+
+    final success = await widget.provider.deleteNote();
+    if (!mounted) return;
+
+    Navigator.of(context).pop();
+
+    if (!success && widget.provider.errorMessage != null) {
+      widget.parentMessenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(widget.provider.errorMessage!),
+            backgroundColor: AppColors.error,
+          ),
+        );
+    } else if (success && widget.parentNavigator.canPop()) {
+      widget.parentNavigator.pop();
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final noteTitle = provider.titleController.text.trim().isEmpty
+    final noteTitle = widget.provider.titleController.text.trim().isEmpty
         ? 'Untitled'
-        : provider.titleController.text.trim();
+        : widget.provider.titleController.text.trim();
 
-    return AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-      title: const Text(
-        'Delete Note?',
-        textAlign: TextAlign.center,
-        style: TextStyle(fontWeight: FontWeight.bold),
-      ),
-      content: Text(
-        'This action cannot be undone. The note "$noteTitle" will be permanently deleted.',
-        textAlign: TextAlign.center,
-        style: const TextStyle(color: Colors.black54),
-      ),
-      actions: [
-        Column(
-          children: [
-            // Cancel Button
-            SizedBox(
-              width: double.infinity,
-              height: 48,
-              child: OutlinedButton(
-                style: OutlinedButton.styleFrom(
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(24),
-                  ),
-                  side: BorderSide(color: Colors.grey.shade300),
-                ),
-                onPressed: () => Navigator.pop(context),
-                child: const Text(
-                  'Cancel',
-                  style: TextStyle(
-                    color: Colors.black87,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            // Delete Button
-            SizedBox(
-              width: double.infinity,
-              height: 48,
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primaryDark,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(24),
-                  ),
-                ),
-                onPressed: () async {
-                  // 1. Capture the Navigator and Messenger instances BEFORE popping the dialog
-                  final navigator = Navigator.of(context);
-                  final messenger = ScaffoldMessenger.of(context);
-
-                  // 2. Close the dialog immediately for a snappy UI
-                  navigator.pop();
-
-                  // 3. Perform the delete operation
-                  final success = await provider.deleteNote();
-
-                  // 4. Use the captured instances to handle UI updates safely
-                  if (!success && provider.errorMessage != null) {
-                    messenger.showSnackBar(
-                      SnackBar(
-                        content: Text(provider.errorMessage!),
-                        backgroundColor: AppColors.error,
-                      ),
-                    );
-                  } else if (success) {
-                    // Close the NoteEditorScreen to return to Home
-                    if (navigator.canPop()) {
-                      navigator.pop();
-                    }
-                  }
-                },
-                child: const Text(
-                  'Delete',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-            ),
-          ],
+    return PopScope(
+      canPop: !_isDeleting,
+      child: AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: const Text(
+          'Delete Note?',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontWeight: FontWeight.bold),
         ),
-      ],
+        content: Text(
+          'This action cannot be undone. The note "$noteTitle" will be permanently deleted.',
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: Colors.black54),
+        ),
+        actions: [
+          Column(
+            children: [
+              // Cancel Button
+              SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(24),
+                    ),
+                    side: BorderSide(color: Colors.grey.shade300),
+                  ),
+                  onPressed: _isDeleting ? null : () => Navigator.pop(context),
+                  child: const Text(
+                    'Cancel',
+                    style: TextStyle(
+                      color: Colors.black87,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              // Delete Button
+              SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primaryDark,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(24),
+                    ),
+                  ),
+                  onPressed: _isDeleting ? null : _handleDelete,
+                  child: _isDeleting
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Text(
+                          'Delete',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

@@ -17,7 +17,25 @@ class RecentNotesList extends StatelessWidget {
       return const SizedBox.shrink();
     }
 
+    final query = provider.searchQuery.trim();
     if (provider.recentNotes.isEmpty) {
+      if (query.isNotEmpty) {
+        if (provider.pinnedNotes.isNotEmpty) {
+          return const SizedBox.shrink();
+        }
+        return Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24.0),
+            child: Text(
+              'No notes matching "$query"',
+              style: const TextStyle(color: Colors.grey),
+            ),
+          ),
+        );
+      }
+      if (provider.pinnedNotes.isNotEmpty) {
+        return const SizedBox.shrink();
+      }
       return const Center(
         child: Padding(
           padding: EdgeInsets.all(24.0),

@@ -9,12 +9,14 @@ class AppTheme {
       useMaterial3: true,
       primaryColor: AppColors.primary,
       scaffoldBackgroundColor: AppColors.background,
-      colorScheme: const ColorScheme.light(
+      colorScheme: ColorScheme.fromSeed(
         primary: AppColors.primary,
         onPrimary: Colors.white,
         surface: AppColors.surface,
         onSurface: AppColors.textPrimary,
         error: AppColors.error,
+        seedColor: Colors.purple,
+
       ),
 
       // Keep-style Flat App Bar

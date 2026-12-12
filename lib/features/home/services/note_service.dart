@@ -69,6 +69,45 @@ class NoteService {
     return publicUrl;
   }
 
+  bool _isImageSchemaError(Object error) {
+    if (error is! PostgrestException) return false;
+    final code = error.code ?? '';
+    final msg = error.message.toLowerCase();
+    return code == 'PGRST204' ||
+        code == '42703' ||
+        code == '42804' ||
+        code == '22P02' ||
+        msg.contains('image_urls') ||
+        msg.contains('image_url');
+  }
+
+  /// Extracts the storage object path inside the `image_input` bucket from a public URL.
+  String? _extractStoragePath(String publicUrl) {
+    const marker = '/object/public/image_input/';
+    final idx = publicUrl.indexOf(marker);
+    if (idx == -1) return null;
+    final rawPath = publicUrl.substring(idx + marker.length);
+    final queryIdx = rawPath.indexOf('?');
+    final cleanPath = queryIdx == -1 ? rawPath : rawPath.substring(0, queryIdx);
+    return cleanPath.isEmpty ? null : Uri.decodeComponent(cleanPath);
+  }
+
+  /// Best-effort deletion of removed or orphaned images from Supabase Storage.
+  Future<void> deleteImagesFromStorage(List<String> publicUrls) async {
+    if (publicUrls.isEmpty) return;
+    final paths = publicUrls
+        .map(_extractStoragePath)
+        .whereType<String>()
+        .toList();
+    if (paths.isEmpty) return;
+
+    try {
+      await _supabase.storage.from('image_input').remove(paths);
+    } catch (e) {
+      debugPrint('Storage cleanup notice: $e');
+    }
+  }
+
   // Create a new note
   Future<NoteModel> createNote({
     required String title,
@@ -93,11 +132,13 @@ class NoteService {
     try {
       response = await _supabase.from('notes').insert(data).select().single();
     } catch (e) {
-      debugPrint('Insert with image_urls List failed ($e), retrying as encoded JSON string...');
+      if (!_isImageSchemaError(e)) rethrow;
+      debugPrint('Insert with image_urls List failed ($e), retrying as JSON string...');
       try {
         data['image_urls'] = jsonEncode(imageUrls);
         response = await _supabase.from('notes').insert(data).select().single();
       } catch (e2) {
+        if (!_isImageSchemaError(e2)) rethrow;
         debugPrint('Insert with image_urls string failed ($e2), retrying with image_url column...');
         data.remove('image_urls');
         if (imageUrls.isNotEmpty) {
@@ -106,7 +147,8 @@ class NoteService {
         try {
           response = await _supabase.from('notes').insert(data).select().single();
         } catch (e3) {
-          debugPrint('Insert with image_url also failed ($e3), retrying without image columns...');
+          if (!_isImageSchemaError(e3) || imageUrls.isNotEmpty) rethrow;
+          debugPrint('Insert with image_url failed ($e3), retrying without image columns...');
           data.remove('image_url');
           response = await _supabase.from('notes').insert(data).select().single();
         }
@@ -136,26 +178,49 @@ class NoteService {
 
     Map<String, dynamic> response;
     try {
-      response = await _supabase.from('notes').update(data).eq('id', id).eq('user_id', _currentUserId).select().single();
+      response = await _supabase
+          .from('notes')
+          .update(data)
+          .eq('id', id)
+          .eq('user_id', _currentUserId)
+          .select()
+          .single();
     } catch (e) {
-      debugPrint('Update with image_urls List failed ($e), retrying as encoded JSON string...');
+      if (!_isImageSchemaError(e)) rethrow;
+      debugPrint('Update with image_urls List failed ($e), retrying as JSON string...');
       try {
         data['image_urls'] = jsonEncode(imageUrls);
-        response = await _supabase.from('notes').update(data).eq('id', id).eq('user_id', _currentUserId).select().single();
+        response = await _supabase
+            .from('notes')
+            .update(data)
+            .eq('id', id)
+            .eq('user_id', _currentUserId)
+            .select()
+            .single();
       } catch (e2) {
+        if (!_isImageSchemaError(e2)) rethrow;
         debugPrint('Update with image_urls string failed ($e2), retrying with image_url column...');
         data.remove('image_urls');
-        if (imageUrls.isNotEmpty) {
-          data['image_url'] = imageUrls.first;
-        } else {
-          data['image_url'] = null;
-        }
+        data['image_url'] = imageUrls.isNotEmpty ? imageUrls.first : null;
         try {
-          response = await _supabase.from('notes').update(data).eq('id', id).eq('user_id', _currentUserId).select().single();
+          response = await _supabase
+              .from('notes')
+              .update(data)
+              .eq('id', id)
+              .eq('user_id', _currentUserId)
+              .select()
+              .single();
         } catch (e3) {
-          debugPrint('Update with image_url also failed ($e3), retrying without image columns...');
+          if (!_isImageSchemaError(e3) || imageUrls.isNotEmpty) rethrow;
+          debugPrint('Update with image_url failed ($e3), retrying without image columns...');
           data.remove('image_url');
-          response = await _supabase.from('notes').update(data).eq('id', id).eq('user_id', _currentUserId).select().single();
+          response = await _supabase
+              .from('notes')
+              .update(data)
+              .eq('id', id)
+              .eq('user_id', _currentUserId)
+              .select()
+              .single();
         }
       }
     }
@@ -163,12 +228,16 @@ class NoteService {
     return NoteModel.fromJson(response);
   }
 
-  // Delete a note
-  Future<void> deleteNote(String id) async {
+  // Delete a note and clean up any attached images in storage
+  Future<void> deleteNote(
+    String id, {
+    List<String> imageUrls = const [],
+  }) async {
     await _supabase
         .from('notes')
         .delete()
         .eq('id', id)
         .eq('user_id', _currentUserId);
+    await deleteImagesFromStorage(imageUrls);
   }
 }

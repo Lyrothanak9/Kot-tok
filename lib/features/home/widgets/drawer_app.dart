@@ -6,16 +6,19 @@ import '../providers/home_provider.dart';
 import 'dialog/create_label_dialog.dart';
 import 'dialog/manage_labels_dialog.dart';
 
-class DrawerApp extends StatefulWidget {
+class DrawerApp extends StatelessWidget {
   const DrawerApp({super.key});
 
-  @override
-  State<DrawerApp> createState() => _DrawerAppState();
-}
-
-class _DrawerAppState extends State<DrawerApp> {
-  // Tracks system items like 'Archive' or 'Trash' when not filtering by category
-  String? _selectedSystemItem;
+  void _showComingSoon(BuildContext context, String feature) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('$feature is coming soon.'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -26,8 +29,8 @@ class _DrawerAppState extends State<DrawerApp> {
     final homeProvider = context.watch<HomeProvider>();
     final categoryProvider = context.watch<CategoryProvider>();
 
-    // "Notes" is selected when no category is active and no system item is selected
-    final isNotesSelected = _selectedSystemItem == null && homeProvider.activeCategoryId == null;
+    // "Notes" is selected when no category filter is active
+    final isNotesSelected = homeProvider.activeCategoryId == null;
 
     return Drawer(
       width: drawerWidth,
@@ -63,11 +66,11 @@ class _DrawerAppState extends State<DrawerApp> {
                 children: [
                   // 1. Default Notes Item
                   _buildDrawerItem(
+                    context: context,
                     icon: Icons.lightbulb_outline,
                     title: 'Notes',
                     isSelected: isNotesSelected,
                     onTap: () {
-                      setState(() => _selectedSystemItem = null);
                       homeProvider.filterByCategory(null, 'Notes');
                     },
                   ),
@@ -138,11 +141,11 @@ class _DrawerAppState extends State<DrawerApp> {
                     ...categoryProvider.categories.map((category) {
                       final isSelected = homeProvider.activeCategoryId == category.id;
                       return _buildDrawerItem(
+                        context: context,
                         icon: Icons.label_outline,
                         title: category.name,
                         isSelected: isSelected,
                         onTap: () {
-                          setState(() => _selectedSystemItem = null);
                           homeProvider.filterByCategory(category.id, category.name);
                         },
                       );
@@ -150,6 +153,7 @@ class _DrawerAppState extends State<DrawerApp> {
 
                   // Create New Label Button
                   _buildDrawerItem(
+                    context: context,
                     icon: Icons.add,
                     title: 'Create new label',
                     isSelected: false,
@@ -159,7 +163,6 @@ class _DrawerAppState extends State<DrawerApp> {
                         context,
                         categoryProvider: categoryProvider,
                         onCategoryCreated: (newCategory) {
-                          setState(() => _selectedSystemItem = null);
                           homeProvider.filterByCategory(newCategory.id, newCategory.name);
                         },
                       );
@@ -168,38 +171,34 @@ class _DrawerAppState extends State<DrawerApp> {
 
                   const Divider(height: 24, thickness: 1, color: Color(0xFFE0E0E0)),
 
-                  // Bottom System Items
+                  // Bottom System Items (coming soon)
                   _buildDrawerItem(
+                    context: context,
                     icon: Icons.archive_outlined,
                     title: 'Archive',
-                    isSelected: _selectedSystemItem == 'Archive',
-                    onTap: () {
-                      setState(() => _selectedSystemItem = 'Archive');
-                    },
+                    isSelected: false,
+                    onTap: () => _showComingSoon(context, 'Archive'),
                   ),
                   _buildDrawerItem(
+                    context: context,
                     icon: Icons.delete_outline,
                     title: 'Trash',
-                    isSelected: _selectedSystemItem == 'Trash',
-                    onTap: () {
-                      setState(() => _selectedSystemItem = 'Trash');
-                    },
+                    isSelected: false,
+                    onTap: () => _showComingSoon(context, 'Trash'),
                   ),
                   _buildDrawerItem(
+                    context: context,
                     icon: Icons.settings_outlined,
                     title: 'Settings',
                     isSelected: false,
-                    onTap: () {
-                      // TODO: Navigate to settings
-                    },
+                    onTap: () => _showComingSoon(context, 'Settings'),
                   ),
                   _buildDrawerItem(
+                    context: context,
                     icon: Icons.help_outline,
                     title: 'Help & feedback',
                     isSelected: false,
-                    onTap: () {
-                      // TODO: Navigate to help
-                    },
+                    onTap: () => _showComingSoon(context, 'Help & feedback'),
                   ),
                 ],
               ),
@@ -223,6 +222,7 @@ class _DrawerAppState extends State<DrawerApp> {
   }
 
   Widget _buildDrawerItem({
+    required BuildContext context,
     required IconData icon,
     required String title,
     required bool isSelected,

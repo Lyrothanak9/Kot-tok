@@ -27,6 +27,7 @@ class App extends StatelessWidget {
         debugShowCheckedModeBanner: false,
         initialRoute: AppRoutes.splash,
         routes: AppRoutes.routes,
+        
       ),
     );
   }

@@ -37,6 +37,8 @@ class EditLabelDialog extends StatefulWidget {
 
 class _EditLabelDialogState extends State<EditLabelDialog> {
   late final TextEditingController _labelController;
+  bool _isSaving = false;
+  String? _errorText;
 
   @override
   void initState() {
@@ -52,21 +54,38 @@ class _EditLabelDialogState extends State<EditLabelDialog> {
   }
 
   Future<void> _handleUpdate() async {
+    if (_isSaving) return;
     final newName = _labelController.text.trim();
 
-    // If the name is empty or hasn't changed, just close the dialog without saving
-    if (newName.isEmpty || newName == widget.category.name) {
+    if (newName.isEmpty) {
+      setState(() => _errorText = 'Label name cannot be empty');
+      return;
+    }
+
+    // If the name hasn't changed, just close the dialog without saving
+    if (newName == widget.category.name) {
       Navigator.pop(context);
       return;
     }
 
-    Navigator.pop(context); // Close dialog immediately for a snappy UI
+    setState(() {
+      _isSaving = true;
+      _errorText = null;
+    });
 
-    // Calls the update method on your provider
-    final updatedCategory = await widget.categoryProvider.updateCategory(widget.category.id, newName);
+    final updatedCategory =
+        await widget.categoryProvider.updateCategory(widget.category.id, newName);
+    if (!mounted) return;
 
-    if (updatedCategory != null && widget.onCategoryUpdated != null) {
-      widget.onCategoryUpdated!(updatedCategory);
+    if (updatedCategory != null) {
+      Navigator.pop(context, updatedCategory);
+      widget.onCategoryUpdated?.call(updatedCategory);
+    } else {
+      setState(() {
+        _isSaving = false;
+        _errorText =
+            widget.categoryProvider.errorMessage ?? 'Failed to update label';
+      });
     }
   }
 
@@ -81,24 +100,29 @@ class _EditLabelDialogState extends State<EditLabelDialog> {
       content: TextField(
         controller: _labelController,
         autofocus: true,
+        enabled: !_isSaving,
         textCapitalization: TextCapitalization.sentences,
-        decoration: const InputDecoration(
+        decoration: InputDecoration(
           hintText: 'Enter label name',
-          hintStyle: TextStyle(color: Colors.grey),
+          hintStyle: const TextStyle(color: Colors.grey),
+          errorText: _errorText,
           filled: false,
-          border: UnderlineInputBorder(),
-          enabledBorder: UnderlineInputBorder(
+          border: const UnderlineInputBorder(),
+          enabledBorder: const UnderlineInputBorder(
             borderSide: BorderSide(color: Colors.grey),
           ),
-          focusedBorder: UnderlineInputBorder(
+          focusedBorder: const UnderlineInputBorder(
             borderSide: BorderSide(color: AppColors.primary, width: 2),
           ),
         ),
+        onChanged: (_) {
+          if (_errorText != null) setState(() => _errorText = null);
+        },
         onSubmitted: (_) => _handleUpdate(),
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.pop(context),
+          onPressed: _isSaving ? null : () => Navigator.pop(context),
           child: const Text('Cancel', style: TextStyle(color: Colors.black54)),
         ),
         ElevatedButton(
@@ -109,8 +133,17 @@ class _EditLabelDialogState extends State<EditLabelDialog> {
               borderRadius: BorderRadius.circular(20),
             ),
           ),
-          onPressed: _handleUpdate,
-          child: const Text('Save'),
+          onPressed: _isSaving ? null : _handleUpdate,
+          child: _isSaving
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+              : const Text('Save'),
         ),
       ],
     );

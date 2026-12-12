@@ -64,7 +64,7 @@ class HomeService {
   // FEATURE 3: RECENTLY UPDATED NOTES
   // ==========================================
 
-  Future<List<NoteModel>> getRecentNotes({String? categoryId, int limit = 10}) async {
+  Future<List<NoteModel>> getRecentNotes({String? categoryId, int? limit}) async {
     try {
       var query = _supabase.from('notes').select()
           .eq('user_id', _currentUserId)
@@ -75,7 +75,8 @@ class HomeService {
         query = query.eq('category_id', categoryId);
       }
 
-      final response = await query.order('updated_at', ascending: false, nullsFirst: false).limit(limit);
+      final ordered = query.order('updated_at', ascending: false, nullsFirst: false);
+      final response = limit != null ? await ordered.limit(limit) : await ordered;
       return response.map((json) => NoteModel.fromJson(json)).toList();
     } catch (e) {
       throw Exception('Failed to load recent notes: $e');

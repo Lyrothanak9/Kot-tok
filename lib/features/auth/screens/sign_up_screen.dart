@@ -124,7 +124,15 @@ class _SignUpScreenState extends State<SignUpScreen> {
       _usernameController.clear();
       _emailController.clear();
       _passwordController.clear();
-      Navigator.pushReplacementNamed(context, AppRoutes.main);
+      if (authProvider.requiresEmailConfirmation) {
+        _showSnackBar(
+          'Account created! Please check your email to verify your account before signing in.',
+          backgroundColor: AppColors.success,
+        );
+        Navigator.pushReplacementNamed(context, AppRoutes.login);
+      } else {
+        Navigator.pushReplacementNamed(context, AppRoutes.main);
+      }
     } else if (authProvider.errorMessage != null) {
       _showSnackBar(
         authProvider.errorMessage!,

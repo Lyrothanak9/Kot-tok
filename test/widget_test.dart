@@ -231,4 +231,92 @@ void main() {
     await tester.pump();
     expect(tester.getTopLeft(cardFinder), initialTopLeft);
   });
+
+  test('NoteEditorProvider.init only enables checklist mode when line starts with checkbox marker', () {
+    final plainProvider = NoteEditorProvider();
+    addTearDown(plainProvider.dispose);
+
+    plainProvider.init(
+      NoteModel(
+        id: 'n-plain',
+        userId: 'u1',
+        title: 'Prose note',
+        content: 'Use symbol ☐ inline without making a checklist.',
+        isPinned: false,
+        isFavorite: false,
+        createdAt: DateTime(2026),
+      ),
+    );
+    expect(plainProvider.isChecklistMode, isFalse);
+
+    final checklistProvider = NoteEditorProvider();
+    addTearDown(checklistProvider.dispose);
+
+    checklistProvider.init(
+      NoteModel(
+        id: 'n-check',
+        userId: 'u1',
+        title: 'Tasks',
+        content: '☐ Buy milk\n☑ Walk dog',
+        isPinned: false,
+        isFavorite: false,
+        createdAt: DateTime(2026),
+      ),
+    );
+    expect(checklistProvider.isChecklistMode, isTrue);
+    expect(checklistProvider.uncheckedItems.length, 1);
+    expect(checklistProvider.checkedItems.length, 1);
+  });
+
+  test('NoteEditorProvider.handleBackspaceAtStart deletes empty item and merges non-empty item', () {
+    final provider = NoteEditorProvider();
+    addTearDown(provider.dispose);
+
+    provider.init(
+      NoteModel(
+        id: 'n-bs',
+        userId: 'u1',
+        title: 'List',
+        content: '☐ Hello\n☐ \n☐ World',
+        isPinned: false,
+        isFavorite: false,
+        createdAt: DateTime(2026),
+      ),
+    );
+
+    expect(provider.checklistItems.length, 3);
+    // Backspace on empty middle item removes it
+    provider.handleBackspaceAtStart(1);
+    expect(provider.checklistItems.length, 2);
+    expect(provider.checklistItems.map((e) => e.controller.text).toList(), ['Hello', 'World']);
+
+    // Backspace at start of 'World' merges it into 'Hello'
+    provider.handleBackspaceAtStart(1);
+    expect(provider.checklistItems.length, 1);
+    expect(provider.checklistItems.first.controller.text, 'HelloWorld');
+  });
+
+  testWidgets('HomeScreen shows search-specific empty message when searchQuery has no matches', (WidgetTester tester) async {
+    final homeProvider = HomeProvider();
+    addTearDown(homeProvider.dispose);
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider(create: (_) => BottomAppBarProvider()),
+          ChangeNotifierProvider.value(value: homeProvider),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(body: HomeScreen()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    homeProvider.setSearchQuery('nonexistent');
+    await tester.pumpAndSettle();
+
+    expect(find.text('No notes matching "nonexistent"'), findsOneWidget);
+    expect(find.text('No recent notes found. Create your first note!'), findsNothing);
+  });
 }

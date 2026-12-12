@@ -53,7 +53,7 @@ class HomeProvider extends ChangeNotifier {
     _authSubscription = Supabase.instance.client.auth.onAuthStateChange.listen((data) {
       if (data.session != null) {
         loadHomeData();
-      } else {
+      } else if (data.event == AuthChangeEvent.signedOut) {
         _totalNotes = 0;
         _totalCategories = 0;
         _pinnedNotes = [];

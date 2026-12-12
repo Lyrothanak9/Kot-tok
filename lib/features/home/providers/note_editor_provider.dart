@@ -33,12 +33,15 @@ class NoteEditorProvider extends ChangeNotifier {
   // --- Multi-Image & Checklist State ---
   List<XFile> localImages = [];
   List<String> remoteImageUrls = [];
+  final List<String> _removedRemoteImageUrls = [];
 
   bool isChecklistMode = false;
   bool showCheckedItems = true;
   bool _isDisposed = false;
   List<ChecklistItem> checklistItems = [];
   final ImagePicker _picker = ImagePicker();
+
+  static final RegExp _checklistLineRegex = RegExp(r'^(?:☐|☑)(?:\s|$)', multiLine: true);
 
   void _notify() {
     if (!_isDisposed) {
@@ -72,11 +75,11 @@ class NoteEditorProvider extends ChangeNotifier {
       isPinned = note.isPinned;
       categoryId = note.categoryId;
       remoteImageUrls = List<String>.from(note.imageUrls);
+      _removedRemoteImageUrls.clear();
       localImages.clear();
 
       // Automatically detect if this note was saved as a checklist
-      if (contentController.text.contains('☐ ') ||
-          contentController.text.contains('☑ ')) {
+      if (_checklistLineRegex.hasMatch(contentController.text)) {
         _parseChecklistFromText();
       }
     } else if (isChecklistMode) {
@@ -93,15 +96,19 @@ class NoteEditorProvider extends ChangeNotifier {
       final List<XFile> images = await _picker.pickMultiImage();
       if (images.isNotEmpty) {
         localImages.addAll(images);
-        notifyListeners();
+        _notify();
       }
     } catch (e) {
       debugPrint("Error picking multiple images: $e");
-      // Fallback to single image pick if multi-pick encounters issues on certain platforms
-      final XFile? image = await _picker.pickImage(source: ImageSource.gallery);
-      if (image != null) {
-        localImages.add(image);
-        notifyListeners();
+      try {
+        // Fallback to single image pick if multi-pick encounters issues on certain platforms
+        final XFile? image = await _picker.pickImage(source: ImageSource.gallery);
+        if (image != null) {
+          localImages.add(image);
+          _notify();
+        }
+      } catch (e2) {
+        debugPrint("Error picking image: $e2");
       }
     }
   }
@@ -109,14 +116,15 @@ class NoteEditorProvider extends ChangeNotifier {
   void removeLocalImage(int index) {
     if (index >= 0 && index < localImages.length) {
       localImages.removeAt(index);
-      notifyListeners();
+      _notify();
     }
   }
 
   void removeRemoteImage(int index) {
     if (index >= 0 && index < remoteImageUrls.length) {
-      remoteImageUrls.removeAt(index);
-      notifyListeners();
+      final removedUrl = remoteImageUrls.removeAt(index);
+      _removedRemoteImageUrls.add(removedUrl);
+      _notify();
     }
   }
 
@@ -161,12 +169,12 @@ class NoteEditorProvider extends ChangeNotifier {
       _syncChecklistToPlainText();
       _disposeChecklistItems(defer: true);
     }
-    notifyListeners();
+    _notify();
   }
 
   void toggleShowCheckedItems() {
     showCheckedItems = !showCheckedItems;
-    notifyListeners();
+    _notify();
   }
 
   void _parseChecklistFromText() {
@@ -253,11 +261,13 @@ class NoteEditorProvider extends ChangeNotifier {
       text: newText,
     );
     checklistItems.insert(index + 1, newItem);
-    notifyListeners();
+    _notify();
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      newItem.focusNode.requestFocus();
-      newItem.controller.selection = const TextSelection.collapsed(offset: 0);
+      if (!_isDisposed) {
+        newItem.focusNode.requestFocus();
+        newItem.controller.selection = const TextSelection.collapsed(offset: 0);
+      }
     });
   }
 
@@ -313,11 +323,12 @@ class NoteEditorProvider extends ChangeNotifier {
     }
 
     _partitionChecklistItems();
-    notifyListeners();
+    _notify();
 
     if (lastAdded != null) {
       final target = lastAdded;
       WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_isDisposed) return;
         target.focusNode.requestFocus();
         // If user hit Enter in middle of text, put cursor at start of split text
         final offset = isSingleNewlineSplit ? 0 : target.controller.text.length;
@@ -337,9 +348,11 @@ class NoteEditorProvider extends ChangeNotifier {
       final uncheckedCount = uncheckedItems.length;
       checklistItems.insert(uncheckedCount, newItem);
     }
-    notifyListeners();
+    _notify();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      newItem.focusNode.requestFocus();
+      if (!_isDisposed) {
+        newItem.focusNode.requestFocus();
+      }
     });
   }
 
@@ -350,7 +363,7 @@ class NoteEditorProvider extends ChangeNotifier {
       if (checklistItems.isEmpty) {
         checklistItems.add(ChecklistItem());
       }
-      notifyListeners();
+      _notify();
     }
   }
 
@@ -363,18 +376,20 @@ class NoteEditorProvider extends ChangeNotifier {
       if (checklistItems.isEmpty) {
         final fresh = ChecklistItem();
         checklistItems.add(fresh);
-        notifyListeners();
+        _notify();
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          fresh.focusNode.requestFocus();
+          if (!_isDisposed) {
+            fresh.focusNode.requestFocus();
+          }
         });
         return;
       }
 
-      notifyListeners();
+      _notify();
 
       if (prevIndex != null && prevIndex < checklistItems.length) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (prevIndex < checklistItems.length) {
+          if (!_isDisposed && prevIndex < checklistItems.length) {
             final prev = checklistItems[prevIndex];
             prev.focusNode.requestFocus();
             prev.controller.selection =
@@ -409,12 +424,14 @@ class NoteEditorProvider extends ChangeNotifier {
 
       final removed = checklistItems.removeAt(index);
       _disposeSingleItemSafely(removed);
-      notifyListeners();
+      _notify();
 
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        prev.focusNode.requestFocus();
-        prev.controller.selection =
-            TextSelection.collapsed(offset: mergeOffset);
+        if (!_isDisposed) {
+          prev.focusNode.requestFocus();
+          prev.controller.selection =
+              TextSelection.collapsed(offset: mergeOffset);
+        }
       });
     }
   }
@@ -423,7 +440,7 @@ class NoteEditorProvider extends ChangeNotifier {
     if (index >= 0 && index < checklistItems.length) {
       checklistItems[index].isChecked = value ?? false;
       _partitionChecklistItems();
-      notifyListeners();
+      _notify();
     }
   }
 
@@ -472,7 +489,7 @@ class NoteEditorProvider extends ChangeNotifier {
     if (checklistItems.isEmpty) {
       checklistItems.add(ChecklistItem());
     }
-    notifyListeners();
+    _notify();
   }
 
   // ==========================================
@@ -481,12 +498,12 @@ class NoteEditorProvider extends ChangeNotifier {
 
   void togglePin() {
     isPinned = !isPinned;
-    notifyListeners();
+    _notify();
   }
 
   void setCategory(String? newCategoryId) {
     categoryId = newCategoryId;
-    notifyListeners();
+    _notify();
   }
 
   Future<bool> saveNote() async {
@@ -523,11 +540,8 @@ class NoteEditorProvider extends ChangeNotifier {
         }
       }
       remoteImageUrls = updatedImageUrls;
-      if (uploadFailure != null && localImages.isNotEmpty) {
-        errorMessage = 'Some images could not be uploaded: $uploadFailure';
-      }
 
-      // 2. Persist note with updated image URLs
+      // 2. Persist note with any uploaded image URLs so text/uploaded images aren't lost
       if (existingNote == null) {
         final created = await _noteService.createNote(
           title: titleController.text.trim(),
@@ -548,6 +562,18 @@ class NoteEditorProvider extends ChangeNotifier {
         );
         existingNote = updated;
       }
+
+      // 3. Clean up any remote images that the user removed now that DB is updated
+      if (_removedRemoteImageUrls.isNotEmpty) {
+        final toDelete = List<String>.from(_removedRemoteImageUrls);
+        _removedRemoteImageUrls.clear();
+        await _noteService.deleteImagesFromStorage(toDelete);
+      }
+
+      if (uploadFailure != null && localImages.isNotEmpty) {
+        errorMessage = 'Some images could not be uploaded: $uploadFailure';
+        return false;
+      }
       return true;
     } catch (e) {
       errorMessage = 'Failed to save note: $e';
@@ -567,7 +593,15 @@ class NoteEditorProvider extends ChangeNotifier {
     _notify();
 
     try {
-      await _noteService.deleteNote(existingNote!.id);
+      final urlsToDelete = <String>{
+        ...existingNote!.imageUrls,
+        ...remoteImageUrls,
+        ..._removedRemoteImageUrls,
+      }.toList();
+      await _noteService.deleteNote(
+        existingNote!.id,
+        imageUrls: urlsToDelete,
+      );
       return true;
     } catch (e) {
       errorMessage = 'Failed to delete note: $e';

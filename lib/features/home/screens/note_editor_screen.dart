@@ -15,14 +15,28 @@ import '../widgets/image_tile.dart';
 class NoteEditorScreen extends StatelessWidget {
   final NoteModel? note; // Pass a note to edit, or null to create a new one
   final bool isChecklist;
+  final bool openImagePicker;
 
-  const NoteEditorScreen({super.key, this.note, this.isChecklist = false});
+  const NoteEditorScreen({
+    super.key,
+    this.note,
+    this.isChecklist = false,
+    this.openImagePicker = false,
+  });
 
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider(
-      create: (_) =>
-      NoteEditorProvider()..init(note, isChecklistMode: isChecklist),
+      create: (_) {
+        final provider =
+            NoteEditorProvider()..init(note, isChecklistMode: isChecklist);
+        if (openImagePicker) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            provider.pickImage();
+          });
+        }
+        return provider;
+      },
       child: const _NoteEditorContent(),
     );
   }
@@ -33,21 +47,31 @@ class _NoteEditorContent extends StatelessWidget {
 
   Future<void> _saveAndExit(
       BuildContext context, NoteEditorProvider provider) async {
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
     final success = await provider.saveNote();
-    if (context.mounted) {
-      if (provider.errorMessage != null) {
-        ScaffoldMessenger.of(context).showSnackBar(
+    if (!context.mounted) return;
+
+    if (success || provider.errorMessage == null) {
+      navigator.pop();
+    } else {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
           SnackBar(
             content: Text(provider.errorMessage!),
             backgroundColor: Colors.red,
+            action: SnackBarAction(
+              label: 'Discard',
+              textColor: Colors.white,
+              onPressed: () {
+                if (navigator.canPop()) {
+                  navigator.pop();
+                }
+              },
+            ),
           ),
         );
-      }
-      if (success || provider.errorMessage == null) {
-        Navigator.pop(context);
-      } else {
-        Navigator.pop(context);
-      }
     }
   }
 
@@ -82,27 +106,30 @@ class _NoteEditorContent extends StatelessWidget {
               ),
               onPressed: provider.isSaving ? null : () => provider.togglePin(),
             ),
-            // Archive / Save Button
+            // Save Button
             IconButton(
+              tooltip: 'Save',
               icon: provider.isSaving
                   ? const SizedBox(
                 width: 20,
                 height: 20,
                 child: CircularProgressIndicator(strokeWidth: 2),
               )
-                  : const Icon(Icons.archive_outlined, color: Colors.black54),
+                  : const Icon(Icons.check, color: Colors.black54),
               onPressed: provider.isSaving
                   ? null
                   : () async {
                 final success = await provider.saveNote();
                 if (context.mounted) {
                   if (provider.errorMessage != null) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(provider.errorMessage!),
-                        backgroundColor: Colors.red,
-                      ),
-                    );
+                    ScaffoldMessenger.of(context)
+                      ..hideCurrentSnackBar()
+                      ..showSnackBar(
+                        SnackBar(
+                          content: Text(provider.errorMessage!),
+                          backgroundColor: Colors.red,
+                        ),
+                      );
                   }
                   if (success) {
                     Navigator.pop(context);
@@ -344,7 +371,16 @@ class _NoteEditorContent extends StatelessWidget {
                     tooltip: 'Color',
                     icon: const Icon(Icons.palette_outlined,
                         color: Colors.black54),
-                    onPressed: () {},
+                    onPressed: () {
+                      ScaffoldMessenger.of(context)
+                        ..hideCurrentSnackBar()
+                        ..showSnackBar(
+                          const SnackBar(
+                            content: Text('Note colors are coming soon.'),
+                            duration: Duration(seconds: 2),
+                          ),
+                        );
+                    },
                   ),
                   IconButton(
                     tooltip: 'Add label',
@@ -635,7 +671,7 @@ class _ChecklistContent extends StatelessWidget {
   }
 }
 
-class _ChecklistRow extends StatelessWidget {
+class _ChecklistRow extends StatefulWidget {
   final ChecklistItem item;
   final int realIndex;
   final int? reorderIndex;
@@ -652,23 +688,52 @@ class _ChecklistRow extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  State<_ChecklistRow> createState() => _ChecklistRowState();
+}
+
+class _ChecklistRowState extends State<_ChecklistRow> {
+  @override
+  void initState() {
+    super.initState();
+    _attachKeyHandler();
+  }
+
+  @override
+  void didUpdateWidget(covariant _ChecklistRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.item != widget.item ||
+        oldWidget.realIndex != widget.realIndex ||
+        oldWidget.provider != widget.provider) {
+      _attachKeyHandler();
+    }
+  }
+
+  void _attachKeyHandler() {
     // Handle hardware/web backspace at offset 0 to delete or merge line
-    item.focusNode.onKeyEvent = (node, event) {
+    widget.item.focusNode.onKeyEvent = (node, event) {
       if (event is KeyDownEvent &&
           event.logicalKey == LogicalKeyboardKey.backspace) {
-        final selection = item.controller.selection;
-        final isComposing = item.controller.value.composing.isValid &&
-            !item.controller.value.composing.isCollapsed;
+        final selection = widget.item.controller.selection;
+        final isComposing = widget.item.controller.value.composing.isValid &&
+            !widget.item.controller.value.composing.isCollapsed;
         if (!isComposing &&
             selection.isCollapsed &&
             selection.baseOffset == 0) {
-          provider.handleBackspaceAtStart(realIndex);
+          widget.provider.handleBackspaceAtStart(widget.realIndex);
           return KeyEventResult.handled;
         }
       }
       return KeyEventResult.ignored;
     };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final item = widget.item;
+    final realIndex = widget.realIndex;
+    final provider = widget.provider;
+    final canReorder = widget.canReorder;
+    final reorderIndex = widget.reorderIndex;
 
     return Container(
       decoration: BoxDecoration(
@@ -683,7 +748,7 @@ class _ChecklistRow extends StatelessWidget {
           // Drag handle for unchecked items
           if (canReorder && reorderIndex != null)
             ReorderableDragStartListener(
-              index: reorderIndex!,
+              index: reorderIndex,
               child: Padding(
                 padding: const EdgeInsets.only(top: 12.0, right: 2.0),
                 child: Icon(
