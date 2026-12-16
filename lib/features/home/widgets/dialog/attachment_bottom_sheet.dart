@@ -11,7 +11,11 @@ class AttachmentBottomSheet {
             children: [
               ListTile(
                 leading: const Icon(Icons.check_box_outlined),
-                title: Text(provider.isChecklistMode ? 'Hide tick boxes' : 'Tick boxes'),
+                title: Text(
+                  provider.isChecklistMode
+                      ? 'Convert checklist to text'
+                      : 'Add checklist (Next steps)',
+                ),
                 onTap: () {
                   Navigator.pop(context);
                   provider.toggleChecklistMode();

@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-import '../services/note_service.dart';
+import '../models/note_content_parser.dart';
 import '../models/note_model.dart';
+import '../services/note_service.dart';
 
 class ChecklistItem {
   bool isChecked;
@@ -23,6 +24,9 @@ class NoteEditorProvider extends ChangeNotifier {
 
   final TextEditingController titleController = TextEditingController();
   final TextEditingController contentController = TextEditingController();
+  final TextEditingController checklistTitleController = TextEditingController(
+    text: ParsedNoteContent.defaultChecklistTitle,
+  );
 
   bool isPinned = false;
   bool isSaving = false;
@@ -40,8 +44,6 @@ class NoteEditorProvider extends ChangeNotifier {
   bool _isDisposed = false;
   List<ChecklistItem> checklistItems = [];
   final ImagePicker _picker = ImagePicker();
-
-  static final RegExp _checklistLineRegex = RegExp(r'^(?:☐|☑)(?:\s|$)', multiLine: true);
 
   void _notify() {
     if (!_isDisposed) {
@@ -69,22 +71,62 @@ class NoteEditorProvider extends ChangeNotifier {
 
   void init(NoteModel? note, {bool isChecklistMode = false}) {
     existingNote = note;
+    _disposeChecklistItems(defer: true);
+
     if (note != null) {
       titleController.text = note.title;
-      contentController.text = note.content ?? '';
       isPinned = note.isPinned;
       categoryId = note.categoryId;
       remoteImageUrls = List<String>.from(note.imageUrls);
       _removedRemoteImageUrls.clear();
       localImages.clear();
 
-      // Automatically detect if this note was saved as a checklist
-      if (_checklistLineRegex.hasMatch(contentController.text)) {
-        _parseChecklistFromText();
+      final parsed = NoteContentParser.parse(note.content);
+      contentController.text = parsed.bodyText;
+      checklistTitleController.text = parsed.checklistTitle;
+
+      if (parsed.hasChecklist) {
+        this.isChecklistMode = true;
+        checklistItems = parsed.items
+            .map(
+              (item) => ChecklistItem(
+                isChecked: item.isChecked,
+                text: item.text,
+              ),
+            )
+            .toList();
+        if (checklistItems.isEmpty) {
+          checklistItems = [ChecklistItem()];
+        } else {
+          _partitionChecklistItems();
+        }
+      } else {
+        this.isChecklistMode = false;
       }
     } else if (isChecklistMode) {
-      _parseChecklistFromText();
+      this.isChecklistMode = true;
+      checklistTitleController.text = ParsedNoteContent.defaultChecklistTitle;
+      checklistItems = [ChecklistItem()];
+    } else {
+      this.isChecklistMode = false;
+      checklistTitleController.text = ParsedNoteContent.defaultChecklistTitle;
     }
+  }
+
+  String buildSerializedContent() {
+    return NoteContentParser.serialize(
+      bodyText: contentController.text,
+      includeChecklist: isChecklistMode,
+      checklistTitle: checklistTitleController.text,
+      items: checklistItems
+          .map(
+            (item) => ParsedChecklistItem(
+              isChecked: item.isChecked,
+              text: item.controller.text,
+            ),
+          )
+          .toList(),
+    );
   }
 
   // ==========================================
@@ -102,7 +144,8 @@ class NoteEditorProvider extends ChangeNotifier {
       debugPrint("Error picking multiple images: $e");
       try {
         // Fallback to single image pick if multi-pick encounters issues on certain platforms
-        final XFile? image = await _picker.pickImage(source: ImageSource.gallery);
+        final XFile? image =
+            await _picker.pickImage(source: ImageSource.gallery);
         if (image != null) {
           localImages.add(image);
           _notify();
@@ -160,72 +203,55 @@ class NoteEditorProvider extends ChangeNotifier {
     checklistItems = [...unchecked, ...checked];
   }
 
+  /// Toggles the embedded checklist card ("NEXT STEPS") while preserving
+  /// the note body text in [contentController].
   void toggleChecklistMode() {
-    isChecklistMode = !isChecklistMode;
-    if (isChecklistMode) {
-      _parseChecklistFromText();
+    if (!isChecklistMode) {
+      isChecklistMode = true;
+      if (checklistTitleController.text.trim().isEmpty) {
+        checklistTitleController.text = ParsedNoteContent.defaultChecklistTitle;
+      }
+      if (checklistItems.isEmpty) {
+        final firstItem = ChecklistItem();
+        checklistItems = [firstItem];
+        _notify();
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!_isDisposed) {
+            firstItem.focusNode.requestFocus();
+          }
+        });
+        return;
+      }
+      _notify();
     } else {
-      // Convert cleanly to plain text lines without ☐ / ☑ prefixes
-      _syncChecklistToPlainText();
+      // Preserve any non-empty checklist lines by appending them to note body
+      final checklistLines = checklistItems
+          .map((item) => item.controller.text.trim())
+          .where((text) => text.isNotEmpty)
+          .toList();
+      if (checklistLines.isNotEmpty) {
+        final existingBody = contentController.text.trimRight();
+        final joinedItems = checklistLines.join('\n');
+        contentController.text =
+            existingBody.isEmpty ? joinedItems : '$existingBody\n\n$joinedItems';
+      }
+      isChecklistMode = false;
       _disposeChecklistItems(defer: true);
+      _notify();
     }
+  }
+
+  /// Removes the checklist card completely without altering the plain note body.
+  void removeChecklistSection() {
+    if (!isChecklistMode) return;
+    isChecklistMode = false;
+    _disposeChecklistItems(defer: true);
     _notify();
   }
 
   void toggleShowCheckedItems() {
     showCheckedItems = !showCheckedItems;
     _notify();
-  }
-
-  void _parseChecklistFromText() {
-    isChecklistMode = true;
-    _disposeChecklistItems(defer: true);
-    final rawText = contentController.text.trim();
-    if (rawText.isEmpty) {
-      checklistItems = [ChecklistItem()];
-      return;
-    }
-
-    final lines = rawText.split(RegExp(r'\r?\n'));
-    checklistItems = lines
-        .map((line) => line.replaceAll('\r', '').trimRight())
-        .where((line) => line.isNotEmpty)
-        .map((cleanLine) {
-      if (cleanLine.startsWith('☑ ')) {
-        return ChecklistItem(isChecked: true, text: cleanLine.substring(2));
-      }
-      if (cleanLine == '☑') {
-        return ChecklistItem(isChecked: true);
-      }
-      if (cleanLine.startsWith('☐ ')) {
-        return ChecklistItem(isChecked: false, text: cleanLine.substring(2));
-      }
-      if (cleanLine == '☐') {
-        return ChecklistItem(isChecked: false);
-      }
-      return ChecklistItem(isChecked: false, text: cleanLine);
-    }).toList();
-
-    if (checklistItems.isEmpty) {
-      checklistItems = [ChecklistItem()];
-    } else {
-      _partitionChecklistItems();
-    }
-  }
-
-  void _syncChecklistToText() {
-    contentController.text = checklistItems
-        .where((item) => item.controller.text.trim().isNotEmpty)
-        .map((item) =>
-    '${item.isChecked ? '☑ ' : '☐ '}${item.controller.text.trim()}')
-        .join('\n');
-  }
-
-  void _syncChecklistToPlainText() {
-    contentController.text = checklistItems
-        .where((item) => item.controller.text.trim().isNotEmpty)
-        .map((item) => item.controller.text.trim())
-        .join('\n');
   }
 
   DateTime _lastSubmittedTime = DateTime.fromMillisecondsSinceEpoch(0);
@@ -275,7 +301,7 @@ class NoteEditorProvider extends ChangeNotifier {
     if (index < 0 || index >= checklistItems.length) return;
 
     final lines =
-    rawText.split(RegExp(r'\r?\n')).map((l) => l.trimRight()).toList();
+        rawText.split(RegExp(r'\r?\n')).map((l) => l.trimRight()).toList();
     if (lines.length <= 1) return;
 
     _lastSubmittedTime = DateTime.now();
@@ -507,15 +533,12 @@ class NoteEditorProvider extends ChangeNotifier {
   }
 
   Future<bool> saveNote() async {
-    // If we are currently looking at the checklist UI, sync it to contentController
-    if (isChecklistMode) {
-      _syncChecklistToText();
-    }
+    final serializedContent = buildSerializedContent();
 
     // Don't save a brand new note if everything is empty
     if (existingNote == null &&
         titleController.text.trim().isEmpty &&
-        contentController.text.trim().isEmpty &&
+        serializedContent.isEmpty &&
         localImages.isEmpty &&
         remoteImageUrls.isEmpty) {
       return false;
@@ -545,7 +568,7 @@ class NoteEditorProvider extends ChangeNotifier {
       if (existingNote == null) {
         final created = await _noteService.createNote(
           title: titleController.text.trim(),
-          content: contentController.text.trim(),
+          content: serializedContent,
           isPinned: isPinned,
           categoryId: categoryId,
           imageUrls: remoteImageUrls,
@@ -555,7 +578,7 @@ class NoteEditorProvider extends ChangeNotifier {
         final updated = await _noteService.updateNote(
           id: existingNote!.id,
           title: titleController.text.trim(),
-          content: contentController.text.trim(),
+          content: serializedContent,
           isPinned: isPinned,
           categoryId: categoryId,
           imageUrls: remoteImageUrls,
@@ -618,6 +641,7 @@ class NoteEditorProvider extends ChangeNotifier {
     _isDisposed = true;
     titleController.dispose();
     contentController.dispose();
+    checklistTitleController.dispose();
     _disposeChecklistItems(defer: false);
     super.dispose();
   }

@@ -101,7 +101,7 @@ void main() {
 
     expect(find.byType(NoteEditorScreen), findsOneWidget);
     expect(find.text('Title'), findsOneWidget);
-    expect(find.text('Note'), findsOneWidget);
+    expect(find.text('Start writing your note...'), findsOneWidget);
   });
 
   testWidgets('MainNavigationScreen - tapping Check Box opens NoteEditorScreen in checklist mode', (WidgetTester tester) async {
@@ -318,5 +318,62 @@ void main() {
 
     expect(find.text('No notes matching "nonexistent"'), findsOneWidget);
     expect(find.text('No recent notes found. Create your first note!'), findsNothing);
+  });
+
+  test('NoteEditorProvider preserves plain body text alongside embedded NEXT STEPS checklist', () {
+    final provider = NoteEditorProvider();
+    addTearDown(provider.dispose);
+
+    provider.init(
+      NoteModel(
+        id: 'n-combined',
+        userId: 'u1',
+        title: 'Spring illustration palette',
+        content:
+            'Pull primary highlights from the macaw feather study.\n\n[NEXT STEPS]\n☑ Sample scarlet & teal swatches\n☐ Export cover crop for Home card',
+        isPinned: false,
+        isFavorite: false,
+        createdAt: DateTime(2026),
+      ),
+    );
+
+    expect(provider.isChecklistMode, isTrue);
+    expect(
+      provider.contentController.text,
+      'Pull primary highlights from the macaw feather study.',
+    );
+    expect(provider.checklistTitleController.text, 'NEXT STEPS');
+    expect(provider.uncheckedItems.length, 1);
+    expect(provider.checkedItems.length, 1);
+
+    final serialized = provider.buildSerializedContent();
+    expect(serialized, contains('Pull primary highlights from the macaw feather study.'));
+    expect(serialized, contains('[NEXT STEPS]'));
+    expect(serialized, contains('☐ Export cover crop for Home card'));
+    expect(serialized, contains('☑ Sample scarlet & teal swatches'));
+  });
+
+  test('NoteEditorProvider.toggleChecklistMode adds checklist without losing plain text', () {
+    final provider = NoteEditorProvider();
+    addTearDown(provider.dispose);
+
+    provider.init(
+      NoteModel(
+        id: 'n-body',
+        userId: 'u1',
+        title: 'Palette',
+        content: 'Keep backgrounds on cool off-white.',
+        isPinned: false,
+        isFavorite: false,
+        createdAt: DateTime(2026),
+      ),
+    );
+
+    expect(provider.isChecklistMode, isFalse);
+    provider.toggleChecklistMode();
+
+    expect(provider.isChecklistMode, isTrue);
+    expect(provider.contentController.text, 'Keep backgrounds on cool off-white.');
+    expect(provider.checklistItems.length, 1);
   });
 }

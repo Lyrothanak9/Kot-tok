@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:kot_tok/app/theme/app_colors.dart';
 
 class Button extends StatelessWidget {
   final VoidCallback? onPressed;
@@ -27,8 +28,8 @@ class Button extends StatelessWidget {
           colors: isDisabled
               ? [Colors.grey.shade400, Colors.grey.shade500]
               : const [
-                  Color(0xFF2610FF),
-                  Color(0xFF5A55FF),
+                  AppColors.primary,
+                  Color(0xFF7874ED),
                 ],
         ),
       ),

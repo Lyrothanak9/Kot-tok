@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../Navigation/provider/bottom_app_bar_provider.dart';
+import '../providers/category_provider.dart';
 import '../providers/home_provider.dart';
 import '../screens/note_editor_screen.dart';
 import 'note_card.dart';
@@ -8,10 +9,23 @@ import 'note_card.dart';
 class RecentNotesList extends StatelessWidget {
   const RecentNotesList({super.key});
 
+  CategoryProvider? _maybeWatchCategoryProvider(BuildContext context) {
+    try {
+      return context.watch<CategoryProvider>();
+    } on ProviderNotFoundException {
+      return null;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<HomeProvider>();
     final isGridView = context.watch<BottomAppBarProvider>().isGridView;
+    final categoryProvider = _maybeWatchCategoryProvider(context);
+    final categoryNameById = {
+      for (final category in categoryProvider?.categories ?? const [])
+        category.id: category.name,
+    };
 
     if (provider.isLoading) {
       return const SizedBox.shrink();
@@ -47,12 +61,32 @@ class RecentNotesList extends StatelessWidget {
       );
     }
 
+    final count = provider.recentNotes.length;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          'OTHERS',
-          style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              'RECENT NOTES',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.6,
+                color: Colors.grey.shade600,
+              ),
+            ),
+            Text(
+              '$count ${count == 1 ? 'item' : 'items'}',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                color: Colors.grey.shade500,
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: 12),
         if (isGridView)
@@ -63,7 +97,7 @@ class RecentNotesList extends StatelessWidget {
               crossAxisCount: 2,
               crossAxisSpacing: 12,
               mainAxisSpacing: 12,
-              childAspectRatio: 0.9,
+              childAspectRatio: 0.85,
             ),
             itemCount: provider.recentNotes.length,
             itemBuilder: (context, index) {
@@ -71,6 +105,9 @@ class RecentNotesList extends StatelessWidget {
               return RecentNoteCard(
                 note: note,
                 isGrid: true,
+                categoryName: note.categoryId != null
+                    ? categoryNameById[note.categoryId]
+                    : null,
                 onTap: () async {
                   await Navigator.of(context).push(
                     MaterialPageRoute(
@@ -93,6 +130,9 @@ class RecentNotesList extends StatelessWidget {
               final note = provider.recentNotes[index];
               return RecentNoteCard(
                 note: note,
+                categoryName: note.categoryId != null
+                    ? categoryNameById[note.categoryId]
+                    : null,
                 onTap: () async {
                   await Navigator.of(context).push(
                     MaterialPageRoute(
